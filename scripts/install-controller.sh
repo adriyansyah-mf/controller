@@ -19,6 +19,7 @@ LISTEN=":8443"
 TLS_CERT=""
 TLS_KEY=""
 BINARY="${FLEET_CONTROLLER_BINARY:-}"
+BASE_URL="${FLEET_BASE_URL:-}"
 
 CONF_DIR="/etc/fleet-controller"
 LOG_DIR="/var/log/fleet-controller"
@@ -34,6 +35,7 @@ while [ $# -gt 0 ]; do
 		--tls-cert)      TLS_CERT="$2";      shift 2 ;;
 		--tls-key)       TLS_KEY="$2";       shift 2 ;;
 		--binary)        BINARY="$2";        shift 2 ;;
+		--base-url)      BASE_URL="$2";      shift 2 ;;
 		*) echo "unknown option: $1" >&2; exit 1 ;;
 	esac
 done
@@ -42,18 +44,41 @@ done
 [ -n "$DISCORD_TOKEN" ] || { echo "--discord-token is required" >&2; exit 1; }
 [ -n "$USER_IDS" ]      || { echo "--user-ids is required (comma-separated Discord user IDs)" >&2; exit 1; }
 
-# --- locate the controller binary -------------------------------------------
+# --- detect architecture -----------------------------------------------------
+case "$(uname -m)" in
+	x86_64|amd64)        ARCH=amd64 ;;
+	aarch64|arm64)       ARCH=arm64 ;;
+	armv7l|armv7|armhf)  ARCH=armv7 ;;
+	*) echo "unsupported arch: $(uname -m)" >&2; exit 1 ;;
+esac
+echo ">> arch: $ARCH"
+
+# --- locate or download the controller binary -------------------------------
 if [ -z "$BINARY" ]; then
 	here="$(cd "$(dirname "$0")" && pwd)"
-	if [ -f "$here/../dist/fleet-controller" ]; then
-		BINARY="$here/../dist/fleet-controller"
-	fi
+	for cand in "$here/../dist/fleet-controller-$ARCH" "$here/../dist/fleet-controller"; do
+		[ -f "$cand" ] && { BINARY="$cand"; break; }
+	done
 fi
-[ -n "$BINARY" ] && [ -f "$BINARY" ] || {
-	echo "controller binary not found; build it first (make dist) or pass --binary PATH" >&2
+
+if [ -n "$BINARY" ] && [ -f "$BINARY" ]; then
+	echo ">> installing local binary $BINARY"
+	install -m 0755 "$BINARY" "$BIN_DEST"
+elif [ -n "$BASE_URL" ]; then
+	URL="${BASE_URL%/}/fleet-controller-${ARCH}"
+	echo ">> downloading $URL"
+	if command -v curl >/dev/null 2>&1; then
+		curl -fsSL "$URL" -o "$BIN_DEST"
+	elif command -v wget >/dev/null 2>&1; then
+		wget -qO "$BIN_DEST" "$URL"
+	else
+		echo "need curl or wget to download" >&2; exit 1
+	fi
+	chmod 0755 "$BIN_DEST"
+else
+	echo "controller binary not found; build it (make dist), pass --binary PATH, or set --base-url" >&2
 	exit 1
-}
-install -m 0755 "$BINARY" "$BIN_DEST"
+fi
 echo ">> installed $BIN_DEST"
 
 # --- generate agent token if not provided -----------------------------------

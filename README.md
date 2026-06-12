@@ -35,24 +35,46 @@ Output panjang otomatis dikirim sebagai file `output.txt`.
 4. Di Discord, aktifkan Developer Mode → klik-kanan namamu → **Copy User ID**
    (ini `ALLOWED_USER_IDS`).
 
-## 2. Build binary
+## 2. Dapatkan binary
+
+**Cara A — dari GitHub Releases (tanpa build sendiri).** Push satu tag, CI
+(`.github/workflows/release.yml`) otomatis build dan attach binary
+`fleet-agent-{amd64,arm64,armv7}` + `fleet-controller-{amd64,arm64,armv7}` ke
+halaman Releases:
 
 ```sh
-make dist        # hasil di ./dist: fleet-controller + fleet-agent-{amd64,arm64,armv7}
+git tag v1 && git push origin v1
+# binary muncul di github.com/<user>/<repo>/releases/download/v1/...
+```
+
+Lalu installer cukup nunjuk `--base-url` ke situ, mis.
+`--base-url https://github.com/adriyansyah-mf/controller/releases/download/v1`.
+
+**Cara B — build lokal:**
+
+```sh
+make dist        # hasil di ./dist: fleet-{agent,controller}-{amd64,arm64,armv7}
 ```
 
 ## 3. Jalankan controller (di salah satu server-mu)
 
-One-liner — `AGENT_TOKEN` di-generate otomatis dan dicetak di akhir:
+One-liner — `AGENT_TOKEN` di-generate otomatis dan dicetak di akhir. Installer
+cari binary lokal `./dist` dulu; kalau tidak ada, download dari `--base-url`:
 
 ```sh
+# pakai binary lokal (sudah make dist)
 sudo sh scripts/install-controller.sh \
   --discord-token  TOKEN_BOT \
   --user-ids       USER_ID_KAMU \
   --guild-id       SERVER_ID        # opsional, biar command langsung muncul
+
+# atau remote dari GitHub Releases (tanpa repo lokal):
+curl -fsSL https://github.com/adriyansyah-mf/controller/releases/download/v1/install-controller.sh \
+  | sudo sh -s -- --discord-token TOKEN_BOT --user-ids USER_ID_KAMU --guild-id SERVER_ID \
+    --base-url https://github.com/adriyansyah-mf/controller/releases/download/v1
 ```
 
-Script-nya: pasang binary, tulis `/etc/fleet-controller/controller.env`,
+Script-nya: pasang binary (lokal/download), tulis `/etc/fleet-controller/controller.env`,
 deteksi init system (systemd/OpenRC/sysvinit), enable + start service, lalu
 cetak `AGENT_TOKEN` + perintah install agent yang siap pakai. **Catat
 `AGENT_TOKEN`-nya** — dipakai semua agent.
@@ -95,17 +117,24 @@ sendiri (agent langsung `wss://host:8443/agent`).
 
 ## 4. Host binary agent
 
-Install script ambil binary dari `--base-url`. Taruh isi `./dist` di tempat
-yang bisa diakses HTTP (object storage, GitHub Release, atau `python3 -m
-http.server` di controller). File harus bernama `fleet-agent-amd64` dst.
+`--base-url` menunjuk ke tempat binary di-host. Dua pilihan:
+
+- **GitHub Releases** (paling gampang, sudah otomatis dari §2):
+  `--base-url https://github.com/adriyansyah-mf/controller/releases/download/v1`
+- **Self-host** dari mesin controller, kalau tak mau lewat GitHub:
+  ```sh
+  cp scripts/install-agent.sh dist/ && cd dist && python3 -m http.server 8000
+  # --base-url http://IP_CONTROLLER:8000
+  ```
 
 ## 5. Pasang agent (one-liner, di tiap server)
 
 ```sh
-curl -fsSL https://HOST/install-agent.sh | sudo sh -s -- \
-  --server wss://controller.domain/agent \
-  --token  ISI_AGENT_TOKEN \
-  --base-url https://HOST/dist
+curl -fsSL https://github.com/adriyansyah-mf/controller/releases/download/v1/install-agent.sh \
+  | sudo sh -s -- \
+  --server   wss://controller.domain/agent \
+  --token    ISI_AGENT_TOKEN \
+  --base-url https://github.com/adriyansyah-mf/controller/releases/download/v1
 ```
 
 Script-nya: deteksi arch (`uname -m`), download binary yang cocok, tulis
