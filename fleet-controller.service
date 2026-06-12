@@ -1,0 +1,24 @@
+# Systemd unit for the controller. Install on the box you designate as the
+# controller:
+#   sudo cp dist/fleet-controller /usr/local/bin/
+#   sudo mkdir -p /etc/fleet-controller && sudo cp controller.env /etc/fleet-controller/
+#   sudo cp fleet-controller.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now fleet-controller
+[Unit]
+Description=Fleet Controller (Discord)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+EnvironmentFile=/etc/fleet-controller/controller.env
+ExecStart=/usr/local/bin/fleet-controller
+Restart=always
+RestartSec=5
+# Harden a bit; this box holds the Discord token.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=/var/log/fleet-controller
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target
